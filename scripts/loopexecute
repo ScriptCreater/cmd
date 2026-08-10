@@ -2,7 +2,7 @@ local targetName = _G.LoopExecuteTarget or "all"
 _G.LoopExecuteRunning = true
 
 local Players = game:GetService("Players")
-local RemoteEvent = game:GetService("ReplicatedStorage"):WaitForChild("RemoteEvents"):WaitForChild("Miscs"):WaitForChild("DeathRowSelect")
+local RemoteEvent = game:GetService("ReplicatedStorage"):WaitForChild("RemoteEvents"):WaitForChild("Miscs"):WaitForChild("DropSystemSelect")
 
 while _G.LoopExecuteRunning do
     for _, player in ipairs(Players:GetPlayers()) do
