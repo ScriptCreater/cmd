@@ -134,4 +134,3 @@ mouse.Button1Up:Connect(function()
     isShooting = false
 end)
 ```
-print("hello")
