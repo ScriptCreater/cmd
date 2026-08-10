@@ -1,3 +1,4 @@
+```lua
 local player = game.Players.LocalPlayer
 local character = workspace:FindFirstChild(player.Name)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,22 +18,28 @@ local toolList = {
     ["AK-47"] = [[ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("PlayerWeaponRemotes"):WaitForChild("{player}"):WaitForChild("AK47Shoot"):FireServer(unpack(args))]]
 }
 
-local selectedFireLine = nil
-for toolName, fireLine in pairs(toolList) do
-    if character:FindFirstChild(toolName) then
-        selectedFireLine = fireLine:gsub("{player}", player.Name)
-        break
-    end
-end
-
-if not selectedFireLine then
-    warn("No matching tool found.")
-    return
-end
-
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local Camera = game.Workspace.CurrentCamera
+
+-- Finds the firing remote for whatever weapon is currently equipped.
+local function getCurrentFireLine()
+    local currentCharacter = LocalPlayer.Character
+
+    if not currentCharacter then
+        return nil
+    end
+
+    for toolName, fireLine in pairs(toolList) do
+        local tool = currentCharacter:FindFirstChild(toolName)
+
+        if tool and tool:IsA("Tool") then
+            return fireLine:gsub("{player}", LocalPlayer.Name)
+        end
+    end
+
+    return nil
+end
 
 local function getClosestPlayerToCursor()
     local mouse = LocalPlayer:GetMouse()
@@ -40,15 +47,23 @@ local function getClosestPlayerToCursor()
     local closestDistance = math.huge
 
     for _, player in pairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+        if player ~= LocalPlayer
+            and player.Character
+            and player.Character:FindFirstChild("HumanoidRootPart") then
+
             local character = player.Character
             local humanoidRootPart = character.HumanoidRootPart
-            local screenPosition, onScreen = Camera:WorldToViewportPoint(humanoidRootPart.Position)
+
+            local screenPosition, onScreen =
+                Camera:WorldToViewportPoint(humanoidRootPart.Position)
 
             if onScreen then
                 local cursorPosition = Vector2.new(mouse.X, mouse.Y)
-                local screenPoint = Vector2.new(screenPosition.X, screenPosition.Y)
-                local distance = (cursorPosition - screenPoint).Magnitude
+                local screenPoint =
+                    Vector2.new(screenPosition.X, screenPosition.Y)
+
+                local distance =
+                    (cursorPosition - screenPoint).Magnitude
 
                 if distance < closestDistance then
                     closestDistance = distance
@@ -62,20 +77,60 @@ local function getClosestPlayerToCursor()
 end
 
 local function shootAtClosestPlayer()
+    -- Check the currently equipped weapon every time.
+    local selectedFireLine = getCurrentFireLine()
+
+    -- No supported weapon currently equipped.
+    if not selectedFireLine then
+        return
+    end
+
     local targetPlayer = getClosestPlayerToCursor()
 
-    if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
-        local targetPosition = targetPlayer.Character.HumanoidRootPart.Position
-        local gunPosition = Camera.CFrame.Position
-        local direction = (targetPosition - gunPosition).unit * 500
-        local ray = Ray.new(gunPosition, direction)
-        local hit, position = game.Workspace:FindPartOnRay(ray, LocalPlayer.Character, false, true)
+    if targetPlayer
+        and targetPlayer.Character
+        and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
 
-        if hit and hit.Parent == targetPlayer.Character then
-            local args = { [1] = targetPosition }
-            
-            -- dynamically evaluated line instead of hardcoded one
-            loadstring("return function(args) " .. selectedFireLine .. " end")(args)
+        local targetPosition =
+            targetPlayer.Character.HumanoidRootPart.Position
+
+        local gunPosition = Camera.CFrame.Position
+        local direction =
+            (targetPosition - gunPosition).Unit * 500
+
+        -- Modern raycast
+        local rayParams = RaycastParams.new()
+
+        rayParams.FilterDescendantsInstances = {
+            LocalPlayer.Character
+        }
+
+        rayParams.FilterType = Enum.RaycastFilterType.Exclude
+        rayParams.IgnoreWater = true
+
+        local rayResult =
+            workspace:Raycast(
+                gunPosition,
+                direction,
+                rayParams
+            )
+
+        -- Check whether the ray reached something
+        -- belonging to the target character.
+        if rayResult
+            and rayResult.Instance
+            and rayResult.Instance:IsDescendantOf(targetPlayer.Character) then
+
+            local args = {
+                [1] = targetPosition
+            }
+
+            -- Use the remote belonging to the currently equipped weapon.
+            loadstring(
+                "return function(args) "
+                    .. selectedFireLine
+                    .. " end"
+            )(args)
         end
     else
         warn("No valid target found near the cursor.")
@@ -87,6 +142,7 @@ local isShooting = false
 
 mouse.Button1Down:Connect(function()
     isShooting = true
+
     while isShooting do
         shootAtClosestPlayer()
         wait(0.01)
@@ -96,3 +152,4 @@ end)
 mouse.Button1Up:Connect(function()
     isShooting = false
 end)
+```
