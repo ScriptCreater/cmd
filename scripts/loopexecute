@@ -4,12 +4,20 @@ _G.LoopExecuteRunning = true
 local Players = game:GetService("Players")
 local RemoteEvent = game:GetService("ReplicatedStorage"):WaitForChild("RemoteEvents"):WaitForChild("Miscs"):WaitForChild("DropSystemSelect")
 
+local cooldowns = {}
+local COOLDOWN = 4
+
 while _G.LoopExecuteRunning do
+	local now = tick()
+
 	for _, player in ipairs(Players:GetPlayers()) do
 		if targetName == "all" or string.find(player.Name:lower(), targetName:lower()) then
-			RemoteEvent:FireServer(player)
-			task.wait(4) -- wait for death/respawn before firing again
+			if now >= (cooldowns[player.UserId] or 0) then
+				cooldowns[player.UserId] = now + COOLDOWN
+				RemoteEvent:FireServer(player)
+			end
 		end
 	end
+
 	task.wait(0.1)
 end
