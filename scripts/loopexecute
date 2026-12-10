@@ -5,10 +5,11 @@ local Players = game:GetService("Players")
 local RemoteEvent = game:GetService("ReplicatedStorage"):WaitForChild("RemoteEvents"):WaitForChild("Miscs"):WaitForChild("DropSystemSelect")
 
 while _G.LoopExecuteRunning do
-    for _, player in ipairs(Players:GetPlayers()) do
-        if targetName == "all" or string.find(player.Name:lower(), targetName:lower()) then
-            RemoteEvent:FireServer(player)
-        end
-    end
-    task.wait(0.1)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if targetName == "all" or string.find(player.Name:lower(), targetName:lower()) then
+			RemoteEvent:FireServer(player)
+			task.wait(4) -- wait for death/respawn before firing again
+		end
+	end
+	task.wait(0.1)
 end
