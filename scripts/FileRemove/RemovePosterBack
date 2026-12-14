@@ -1,0 +1,15 @@
+for _, path in ipairs({
+	workspace.Map.DoctorsOffice:FindFirstChild("JoinGroupPoster"),
+	workspace.Map.DoctorsOffice:FindFirstChild("DoctorPoster"),
+	workspace.Map.Corridors:FindFirstChild("StaminaPoster"),
+	workspace.Map.Corridors:FindFirstChild("KnifePoster"),
+	workspace.Map.Corridors:GetChildren()[140],
+	workspace.Map.GuardsRooms:FindFirstChild("SwatPoster"),
+}) do
+	if path then
+		print("Destroying:", path:GetFullName())
+		path:Destroy()
+	else
+		warn("Not found")
+	end
+end
