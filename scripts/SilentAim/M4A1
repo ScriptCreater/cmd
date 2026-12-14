@@ -1,71 +1,271 @@
+--=================== CONFIG ===================--
+local CONFIG = {
+	IGNORE_TEAMMATES    = true,   -- skip players on your team (no-op if the game has no teams)
+	IGNORE_FRIENDS      = false,  -- true = skip your friends
+	FIRE_RATE           = 0.01,   -- seconds between shots
+	BULLET_SPEED        = 900,    -- studs/sec, tune to the gun's real projectile speed
+	GRAVITY             = 196.2,  -- bullet drop, roughly workspace.Gravity
+	MAX_CURSOR_DISTANCE = 150,    -- pixels; targets farther from the cursor than this are ignored
+	WALL_CHECK          = true,   -- skip targets behind walls
+	PREDICT             = true,   -- lead moving/jumping targets
+	PREDICT_LEAD_CAP    = 40,     -- studs; clamps the lead so far targets don't overshoot
+	HITBOX_INSET        = 0.4,    -- studs pushed past the surface hit, into the body
+	HITBOX_SPREAD       = 0.6,    -- fraction of part width to sample sideways (0 = center only)
+	DEBUG               = false,  -- draw a marker on the solved aim point
+}
+--==============================================--
+
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local Camera = game.Workspace.CurrentCamera
+local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local function getClosestPlayerToCursor()
-    local mouse = LocalPlayer:GetMouse()
-    local closestPlayer = nil
-    local closestDistance = math.huge
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
 
-    for _, player in pairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-            local character = player.Character
-            local humanoidRootPart = character.HumanoidRootPart
+local friendCache = {}
+local cachedFolder
 
-            local screenPosition, onScreen = Camera:WorldToViewportPoint(humanoidRootPart.Position)
+local BODY_PART_PRIORITY = { "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart", "Head" }
 
-            if onScreen then
-                local cursorPosition = Vector2.new(mouse.X, mouse.Y)
-                local screenPoint = Vector2.new(screenPosition.X, screenPosition.Y)
-                local distance = (cursorPosition - screenPoint).Magnitude
+--// Filters
 
-                if distance < closestDistance then
-                    closestDistance = distance
-                    closestPlayer = player
-                end
-            end
-        end
-    end
-
-    return closestPlayer
+local function isFriend(player)
+	if friendCache[player] ~= nil then
+		return friendCache[player]
+	end
+	local ok, result = pcall(function()
+		return LocalPlayer:IsFriendsWith(player.UserId)
+	end)
+	friendCache[player] = ok and result or false
+	return friendCache[player]
 end
+
+local function isOnMyTeam(player)
+	if not CONFIG.IGNORE_TEAMMATES then return false end
+	if not LocalPlayer.Team then return false end
+	return player.Team == LocalPlayer.Team
+end
+
+local function shouldSkip(player)
+	if player == LocalPlayer then return true end
+	if isOnMyTeam(player) then return true end
+	if CONFIG.IGNORE_FRIENDS and isFriend(player) then return true end
+	return false
+end
+
+--// Remote
+
+local function getShootRemote()
+	if cachedFolder and cachedFolder.Parent then
+		local existing = cachedFolder:FindFirstChild("M4A1Shoot")
+		if existing then return existing end
+	end
+
+	local weaponRemotes = ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("PlayerWeaponRemotes")
+	local folder = weaponRemotes:FindFirstChild(LocalPlayer.Name)
+		or weaponRemotes:FindFirstChild(LocalPlayer.Name:lower())
+		or weaponRemotes:FindFirstChild(tostring(LocalPlayer.UserId))
+
+	if not folder then
+		local folders = {}
+		for _, child in ipairs(weaponRemotes:GetChildren()) do
+			if child:IsA("Folder") then
+				table.insert(folders, child)
+			end
+		end
+		if #folders == 1 then
+			folder = folders[1]
+		end
+	end
+
+	if not folder then
+		folder = weaponRemotes:WaitForChild(LocalPlayer.Name, 5)
+	end
+	if not folder then return nil end
+
+	cachedFolder = folder
+	return folder:WaitForChild("M4A1Shoot", 5)
+end
+
+--// Aim
+
+local function getCandidateParts(character)
+	local parts = {}
+	for _, name in ipairs(BODY_PART_PRIORITY) do
+		local part = character:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			table.insert(parts, part)
+		end
+	end
+	if #parts == 0 then
+		for _, child in ipairs(character:GetChildren()) do
+			if child:IsA("BasePart") then
+				table.insert(parts, child)
+			end
+		end
+	end
+	return parts
+end
+
+local function makeRayParams()
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { LocalPlayer.Character }
+	params.IgnoreWater = true
+	return params
+end
+
+-- Returns an aim point on the target's body plus its screen distance to the cursor.
+local function solveAim(character, origin, cursorScreen, params)
+	local bestPoint, bestDistance = nil, math.huge
+
+	for _, part in ipairs(getCandidateParts(character)) do
+		local offsets = { Vector3.zero }
+		if CONFIG.HITBOX_SPREAD > 0 then
+			local sideways = part.CFrame.RightVector * (part.Size.X * 0.5 * CONFIG.HITBOX_SPREAD)
+			table.insert(offsets, sideways)
+			table.insert(offsets, -sideways)
+		end
+
+		for _, offset in ipairs(offsets) do
+			local sample = part.Position + offset
+			local direction = sample - origin
+			local result = Workspace:Raycast(origin, direction, params)
+
+			local aimPoint
+			if result and result.Instance:IsDescendantOf(character) then
+				aimPoint = result.Position + direction.Unit * CONFIG.HITBOX_INSET
+			elseif not result then
+				aimPoint = sample
+			end
+
+			if aimPoint then
+				local screenPosition, onScreen = Camera:WorldToViewportPoint(aimPoint)
+				if onScreen and screenPosition.Z > 0 then
+					local distance = (cursorScreen - Vector2.new(screenPosition.X, screenPosition.Y)).Magnitude
+					if distance < bestDistance then
+						bestDistance = distance
+						bestPoint = aimPoint
+					end
+				end
+			end
+		end
+	end
+
+	return bestPoint, bestDistance
+end
+
+local function predictPosition(aimPoint, velocity, origin)
+	if not CONFIG.PREDICT then return aimPoint end
+	if velocity.Magnitude < 1 then return aimPoint end
+
+	local travelTime = (aimPoint - origin).Magnitude / math.max(CONFIG.BULLET_SPEED, 1)
+	local lead = velocity * travelTime
+	lead += Vector3.new(0, 0.5 * CONFIG.GRAVITY * travelTime * travelTime, 0)
+
+	if lead.Magnitude > CONFIG.PREDICT_LEAD_CAP then
+		lead = lead.Unit * CONFIG.PREDICT_LEAD_CAP
+	end
+
+	return aimPoint + lead
+end
+
+local debugMarker
+
+local function showDebugMarker(position)
+	if not CONFIG.DEBUG then return end
+	if not debugMarker or not debugMarker.Parent then
+		debugMarker = Instance.new("Part")
+		debugMarker.Shape = Enum.PartType.Ball
+		debugMarker.Size = Vector3.new(0.35, 0.35, 0.35)
+		debugMarker.Material = Enum.Material.Neon
+		debugMarker.Color = Color3.fromRGB(0, 255, 120)
+		debugMarker.CanCollide = false
+		debugMarker.CanQuery = false
+		debugMarker.Anchored = true
+		debugMarker.Parent = Workspace
+	end
+	debugMarker.Position = position
+	task.delay(0.15, function()
+		if debugMarker then debugMarker.Position = Vector3.new(0, -500, 0) end
+	end)
+end
+
+local function getTarget()
+	local cursor = Vector2.new(Mouse.X, Mouse.Y)
+	local origin = Camera.CFrame.Position
+	local params = makeRayParams()
+
+	local bestPlayer, bestPoint, bestDistance = nil, nil, CONFIG.MAX_CURSOR_DISTANCE
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if not shouldSkip(player) then
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+
+			if humanoid and humanoidRootPart and humanoid.Health > 0 then
+				local aimPoint, distance = solveAim(character, origin, cursor, params)
+
+				if aimPoint and distance < bestDistance then
+					local velocity = humanoidRootPart.AssemblyLinearVelocity
+					bestDistance = distance
+					bestPlayer = player
+					bestPoint = predictPosition(aimPoint, velocity, origin)
+				end
+			end
+		end
+	end
+
+	return bestPlayer, bestPoint
+end
+
+--// Firing
 
 local function shootAtClosestPlayer()
-    local targetPlayer = getClosestPlayerToCursor()
+	local targetPlayer, aimPoint = getTarget()
+	if not targetPlayer or not aimPoint then return end
 
-    if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
-        local targetPosition = targetPlayer.Character.HumanoidRootPart.Position
-        local gunPosition = Camera.CFrame.Position 
+	local remote = getShootRemote()
+	if not remote then
+		warn("M4A1Shoot remote not found.")
+		return
+	end
 
-        local direction = (targetPosition - gunPosition).unit * 500 -- Distance can be adjusted
-        local ray = Ray.new(gunPosition, direction)
+	showDebugMarker(aimPoint)
 
-        local hit, position = game.Workspace:FindPartOnRay(ray, LocalPlayer.Character, false, true)
-
-        if hit and hit.Parent == targetPlayer.Character then
-            local args = {
-                [1] = targetPosition
-            }
-
-            ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("PlayerWeaponRemotes"):WaitForChild("ProAt_NSS"):WaitForChild("M4A1Shoot"):FireServer(unpack(args))
-        end
-    else
-        warn("No valid target found near the cursor.")
-    end
+	local args = { [1] = aimPoint }
+	remote:FireServer(unpack(args))
 end
 
-local mouse = LocalPlayer:GetMouse()
 local isShooting = false
+local firing = false
 
-mouse.Button1Down:Connect(function()
-    isShooting = true
-    while isShooting do
-        shootAtClosestPlayer()
-        wait(0.01) -- Adjust wait time for firing speed
-    end
+local function fireLoop()
+	if firing then return end
+	firing = true
+	while isShooting do
+		shootAtClosestPlayer()
+		task.wait(CONFIG.FIRE_RATE)
+	end
+	firing = false
+end
+
+Mouse.Button1Down:Connect(function()
+	if isShooting then return end
+	isShooting = true
+	fireLoop()
 end)
 
-mouse.Button1Up:Connect(function()
-    isShooting = false
+Mouse.Button1Up:Connect(function()
+	isShooting = false
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+	friendCache = {}
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	friendCache[player] = nil
 end)
