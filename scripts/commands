@@ -79,7 +79,7 @@ local commands = {
     "aimassit / as",
     "nowantedareas / nwa",
     "nocrimarea / nca",
-    "removewantedposters / rwp",
+    "removeposters / rp",
     "antilag / fpsboost"
 }
 
