@@ -43,6 +43,14 @@ textBox.FocusLost:Connect(function(enterPressed)
             loadstring(game:HttpGet("https://raw.githubusercontent.com/ScriptCreater/cmd/refs/heads/main/scripts/unloopexecute"))()
         elseif command == "aimassist" or command == "as" then
             loadstring(game:HttpGet("https://raw.githubusercontent.com/ScriptCreater/cmd/refs/heads/main/scripts/aimassist"))()
+        elseif command == "nowantedarea" or command == "nwa" then
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ScriptCreater/cmd/refs/heads/main/scripts/FileRemove/NoWantedAreas"))()
+        elseif command == "nocrimarea" or command == "nca" then
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ScriptCreater/cmd/refs/heads/main/scripts/FileRemove/NoCrimArea"))()
+        elseif command == "removeposters" or command == "rp" then
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ScriptCreater/cmd/refs/heads/main/scripts/FileRemove/RemovePosters"))()
+        elseif command == "antilag" or command == "fpsboost" then
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ScriptCreater/cmd/refs/heads/main/scripts/antilag"))()
         end
     else
         closeGui()
