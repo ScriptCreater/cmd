@@ -1,0 +1,5 @@
+local obj = workspace.WantedArea:FindFirstChild("WantedAreaEscape")
+
+if obj then
+	obj:Destroy()
+end
