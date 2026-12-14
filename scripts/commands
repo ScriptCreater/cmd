@@ -76,7 +76,11 @@ local commands = {
     "aimlock / al",
     "loopexecute [target] / lexe [target]",
     "unloopexecute / unlexe",
-    "aimassit / as"
+    "aimassit / as",
+    "nowantedareas / nwa",
+    "nocrimarea / nca",
+    "removewantedposters / rwp",
+    "antilag / fpsboost"
 }
 
 for i, commandText in ipairs(commands) do
