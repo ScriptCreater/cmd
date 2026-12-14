@@ -1,0 +1,15 @@
+local instances = {
+	workspace.WantedArea:GetChildren()[4],
+	workspace.WantedArea.WantedArea,
+	workspace.WantedArea:GetChildren()[2],
+	workspace.WantedArea:GetChildren()[6],
+	workspace.WantedArea:GetChildren()[5],
+	workspace.WantedArea:GetChildren()[7],
+	workspace.WantedArea:GetChildren()[3],
+}
+
+for _, obj in ipairs(instances) do
+	if obj and obj.Parent then
+		obj:Destroy()
+	end
+end
